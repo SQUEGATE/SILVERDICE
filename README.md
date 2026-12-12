@@ -19,6 +19,14 @@ Statement Reader can match complete first and last names anywhere in the same tr
 ### Expenses (desktop and web)
 The Java desktop app and the web app include an Expenses screen that locally extracts text from selectable PDFs, matches saved company-wide keywords that the user has checked to lines, and displays line totals controlled by Include checkboxes without writing statement records. Keyword lists are persisted per company and shared across all devices; employees need **Access Expenses** permission.
 
+### Holiday Letter (desktop and web)
+
+Company managers can open **Holiday Letter**, customize the title, holiday, closure/resume dates, company signature and letter text, and preview a personalized letter. The starting text follows the supplied holiday maintenance letter; its old dates and sample customer name are not reused. Each letter automatically greets the customer by their full name. Available text placeholders are `{customer_name}`, `{holiday}`, `{closed_from}`, `{resume_date}` and `{company_name}`.
+
+Use **Save draft** to keep the company's template across devices (desktop must use cloud mode to share with web). Incomplete drafts can be saved, but preview/generation requires any dates still referenced by placeholders. **Choose folder**, then **Generate**, creates a separate PDF for every accessible active customer across all service days, in a new `Holiday_Letters_...` batch subfolder. Names are sanitized and duplicate filenames are disambiguated; previous batches are not overwritten. Generation does not post charges or change customer records. Completion reports include any failed files, while successful files are kept.
+
+Web folder selection requires a compatible browser (for example desktop Chrome or Edge). Other browsers request separate downloads and keep individual download links on the screen; allow multiple downloads and check the device's Downloads/Files app. Desktop always saves to a chosen folder. The Holiday Letter screen is not available to employee accounts.
+
 ## What it includes
 - Add and edit customer records
 - Store customer data in a local SQLite database file (`customer.db`)

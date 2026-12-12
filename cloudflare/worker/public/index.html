@@ -196,6 +196,7 @@ var VIEWS=[
  {id:"quotes",label:"Sales Quote",perm:function(){return can("canAccessSalesQuote")}},
  {id:"reader",label:"Statement Reader",perm:function(){return can("canAccessStatementReader")}},
  {id:"expenses",label:"Expenses",perm:function(){return can("canAccessExpenses")}},
+ {id:"holiday",label:"Holiday Letter",perm:function(){return isManager()}},
  {id:"statements",label:"Statements",perm:function(){return can("canViewStatements")}},
  {id:"monthly",label:"Monthly Statement",perm:function(){return can("canEditStatements")&&can("canViewStatements")}},
  {id:"charged",label:"Charged Summary",perm:function(){return can("canViewStatements")}},
@@ -244,7 +245,7 @@ $("menuBtn").onclick=function(){$("drawer").classList.toggle("open")};
 $("logout").onclick=function(){signOut()};
 
 function clearTimers(){(S.timers||[]).forEach(function(t){clearInterval(t)});S.timers=[]}
-function signOut(){clearMonthlyPdfLinks();clearTimers();cancelReads();S.nav=(S.nav||0)+1;S.token="";S.account=null;S.kw=null;S.master=false;localStorage.removeItem("cm.token");localStorage.removeItem("cm.account");localStorage.removeItem("cm.master");renderChrome();showLogin()}
+function signOut(){clearMonthlyPdfLinks();clearHolidayPdfLinks();clearTimers();cancelReads();S.nav=(S.nav||0)+1;S.token="";S.account=null;S.kw=null;S.master=false;localStorage.removeItem("cm.token");localStorage.removeItem("cm.account");localStorage.removeItem("cm.master");renderChrome();showLogin()}
 function backToMaster(){
   var m=JSON.parse(localStorage.getItem("cm.master")||"null");if(!m)return signOut();
   S.token=m.token;S.account=m.account;S.master=true;S.kw=null;localStorage.setItem("cm.token",S.token);localStorage.setItem("cm.account",JSON.stringify(S.account));
@@ -252,7 +253,11 @@ function backToMaster(){
 }
 function go(view,arg){
   clearMonthlyPdfLinks();
+  clearHolidayPdfLinks();
   clearTimers();cancelReads();S.nav=(S.nav||0)+1;var nav=S.nav;
+  if(view==="holiday"&&!isManager()){
+    S.view="";S.arg=null;app.innerHTML='<div class="err">Holiday Letter is available to company managers only.</div>';return;
+  }
   if(view==="reader"&&!can("canAccessStatementReader")){
     S.view="";S.arg=null;app.innerHTML='<div class="err">Statement Reader access is not permitted.</div>';return;
   }
@@ -264,7 +269,7 @@ function go(view,arg){
   }
   if((view==="visits"||view==="visit")&&!can("canAccessVisits"))view="customers";
   S.view=view;S.arg=arg||null;window.scrollTo(0,0);
-  var fn={reader:vStatementReader,expenses:vExpenses,quotes:vQuotes,quote:vQuote,visits:vVisits,visit:vVisit,companies:vCompanies,customers:vCustomers,customer:vCustomer,statements:vPickCustomer,statement:vStatement,monthly:vMonthly,charged:vCharged,revenue:vRevenue,types:vTypes,pdf:vPdf,employees:vEmployees,employee:vEmployee,backup:vBackup,company:vCompany}[view];
+  var fn={holiday:vHoliday,reader:vStatementReader,expenses:vExpenses,quotes:vQuotes,quote:vQuote,visits:vVisits,visit:vVisit,companies:vCompanies,customers:vCustomers,customer:vCustomer,statements:vPickCustomer,statement:vStatement,monthly:vMonthly,charged:vCharged,revenue:vRevenue,types:vTypes,pdf:vPdf,employees:vEmployees,employee:vEmployee,backup:vBackup,company:vCompany}[view];
   var v=VIEWS.filter(function(x){return x.id===(view==="quote"?"quotes":view==="visit"?"visits":view)})[0];
   $("title").textContent=(S.account&&S.account.companyName&&!S.master?S.account.companyName+" \u2022 ":"")+(v?v.label:(view==="companies"?"Companies":"Comp Manager"));
   app.innerHTML='<div id="flash"></div><div class="card">Loading...</div>';
@@ -855,6 +860,87 @@ function printQuote(c,q,st){
   var imgs=[].slice.call($("printarea").querySelectorAll("img"));
   Promise.all(imgs.map(function(im){return im.decode?im.decode().catch(function(){}):new Promise(function(r){if(im.complete)r();else im.onload=im.onerror=r})})).then(function(){if(nav===S.nav)window.print()}).catch(restore);
   setTimeout(restore,60000);
+}
+/* ---------- holiday letters ---------- */
+function clearHolidayPdfLinks(){(S.holidayPdfUrls||[]).forEach(function(url){URL.revokeObjectURL(url)});S.holidayPdfUrls=[]}
+async function vHoliday(){
+  if(!isManager())throw new Error("Holiday Letter is available to company managers only.");
+  var nav=S.nav,results=await Promise.all([import("/holiday-letter.mjs"),api("/v1/settings"),allCustomers()]);
+  if(nav!==S.nav)return;
+  var module=results[0],settings=results[1],customers=results[2].filter(function(c){return c.status!=="Inactive"}),folder=null,busy=false;
+  var draft=settings.holidayLetterDraft?module.validateHolidayDraft(JSON.parse(settings.holidayLetterDraft),false):module.defaultHolidayDraft(settings.companyName||S.account.companyName);
+  var fields=[["title","Letter title",200],["holiday","Holiday",100],["closed_from","Office closed from",100],["resume_date","Service resumes on",100],["company_name","Company name / signature",200]];
+  app.innerHTML='<div id="flash"></div><div class="card"><h2>Holiday Letter</h2><p>Customize your letter, preview it with a customer name, then generate a separate PDF for every active customer across all service days. This does not change billing or customer records.</p>'+
+    fields.map(function(f){return '<label for="hl_'+f[0]+'">'+f[1]+'</label><input id="hl_'+f[0]+'" maxlength="'+f[2]+'">'}).join("")+
+    '<label for="hl_body">Letter text</label><textarea id="hl_body" rows="16" maxlength="16000"></textarea><p class="s">A personalized “Dear First Last,” greeting is included automatically. Placeholders: {customer_name}, {holiday}, {closed_from}, {resume_date}, {company_name}. Enter your current holiday dates; the example’s old dates are not used.</p>'+
+    '<button class="b alt" id="hl_save">Save draft</button><label for="hl_customer">Preview customer ('+customers.length+' active)</label><select id="hl_customer">'+customers.map(function(c,i){return '<option value="'+i+'">'+esc((c.first_name+" "+c.last_name).trim()||"Customer")+" (#"+esc(c.customer_id)+')</option>'}).join("")+'</select>'+
+    '<button class="b alt" id="hl_preview">Preview letter</button><div id="hl_preview_link"></div><section id="hl_preview_area" class="hide" aria-label="Letter preview" style="border:1px solid var(--line);border-radius:8px;padding:24px;color:#666;margin:12px 0"><h3 id="hl_preview_title" style="text-align:center;text-decoration:underline;white-space:pre-wrap;overflow-wrap:anywhere"></h3><p id="hl_preview_greeting"></p><div id="hl_preview_body" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></section>'+
+    '<label>Destination folder</label><button class="b alt" id="hl_folder">Choose folder</button><p id="hl_destination" class="s"></p><button class="b ok" id="hl_generate">Generate letters for all active customers</button><p id="hl_status" role="status" aria-live="polite"></p><div id="hl_files"></div></div>';
+  fields.forEach(function(f){$("hl_"+f[0]).value=draft[f[0]]});$("hl_body").value=draft.body;
+  var folderSupported=typeof window.showDirectoryPicker==="function";
+  $("hl_folder").disabled=!folderSupported;
+  function destination(){$("hl_destination").textContent=folder?"Selected: "+folder.name+". Generate creates a new Holiday_Letters batch subfolder.":folderSupported?"Choose a destination folder. Generate will ask if none is selected.":"This browser cannot choose a folder. Generate will request separate PDF downloads and keep download links below. Allow multiple downloads; check your Downloads/Files app."}
+  destination();
+  function capture(complete){var value={body:$("hl_body").value};fields.forEach(function(f){value[f[0]]=$("hl_"+f[0]).value});return module.validateHolidayDraft(value,complete)}
+  function enabled(){
+    fields.forEach(function(f){$("hl_"+f[0]).disabled=busy});$("hl_body").disabled=busy;
+    ["hl_save","hl_customer","hl_preview","hl_generate"].forEach(function(id){$(id).disabled=busy});
+    $("hl_folder").disabled=busy||!folderSupported;
+  }
+  function addLink(blob,name,target){
+    var a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download=name;a.textContent=name;a.style.display="block";a.style.overflowWrap="anywhere";
+    S.holidayPdfUrls.push(url);$(target).appendChild(a);return a;
+  }
+  function changed(){$("hl_status").textContent="Draft changed. Save draft to keep edits across devices. Preview again to see your changes.";$("hl_preview_area").classList.add("hide");$("hl_preview_link").innerHTML=""}
+  fields.forEach(function(f){$("hl_"+f[0]).oninput=changed});$("hl_body").oninput=changed;$("hl_customer").onchange=changed;
+  $("hl_save").onclick=async function(){
+    if(busy)return;busy=true;enabled();flash("","");
+    try{var value=capture(false);await api("/v1/settings",{method:"PUT",body:{key:"holidayLetterDraft",value:JSON.stringify(value)}});if(nav===S.nav)$("hl_status").textContent="Holiday letter draft saved for this company."}
+    catch(e){if(nav===S.nav)flash("err",e.message)}
+    finally{busy=false;if(nav===S.nav)enabled()}
+  };
+  $("hl_preview").onclick=async function(){
+    if(busy)return;busy=true;enabled();flash("","");
+    try{
+      var value=capture(true),customer=customers[Number($("hl_customer").value)];
+      if(!customer)throw new Error("There are no active customers to preview.");
+      var letter=module.personalizeHoliday(value,customer),exporter=await import("/statement-export.mjs"),JsPDF=await exporter.loadStatementExporter();
+      if(nav!==S.nav)return;
+      var blob=module.createHolidayPdf(JsPDF,customer,value,settings);
+      $("hl_preview_title").textContent=letter.title;$("hl_preview_greeting").textContent=letter.greeting;$("hl_preview_body").textContent=letter.body;$("hl_preview_area").classList.remove("hide");
+      $("hl_preview_link").innerHTML="";addLink(blob,module.holidayFilename(customer),"hl_preview_link").textContent="Download preview PDF";
+      $("hl_status").textContent="Preview ready. Review the text and dates before generating.";
+    }catch(e){if(nav===S.nav)flash("err",e.message)}
+    finally{busy=false;if(nav===S.nav)enabled()}
+  };
+  $("hl_folder").onclick=async function(){
+    if(busy)return;busy=true;enabled();flash("","");
+    try{var picked=await window.showDirectoryPicker({mode:"readwrite"});if(nav===S.nav){folder=picked;destination()}}
+    catch(e){if(nav===S.nav)flash("err",e.name==="AbortError"?"Folder selection cancelled.":e.message)}
+    finally{busy=false;if(nav===S.nav)enabled()}
+  };
+  $("hl_generate").onclick=async function(){
+    if(busy)return;busy=true;enabled();flash("","");
+    try{
+      var value=capture(true);
+      if(folderSupported&&!folder)folder=await window.showDirectoryPicker({mode:"readwrite"});
+      if(nav!==S.nav)return;
+      destination();$("hl_status").textContent="Loading all active customers...";
+      var fresh=await allCustomers(),latest=await api("/v1/settings");
+      if(nav!==S.nav)return;
+      if(!fresh.some(function(c){return c.status!=="Inactive"}))throw new Error("There are no active customers to generate letters for.");
+      var batch=folder?await folder.getDirectoryHandle("Holiday_Letters_"+new Date().toISOString().replace(/[:.]/g,"-")+"_"+crypto.randomUUID().slice(0,8),{create:true}):null;
+      if(nav!==S.nav)return;
+      clearHolidayPdfLinks();$("hl_files").innerHTML="";$("hl_preview_link").innerHTML="";
+      var result=await module.exportHolidayLetters({customers:fresh,draft:value,settings:latest,folder:batch,isCurrent:function(){return nav===S.nav},
+        progress:function(n,total,c){if(nav===S.nav)$("hl_status").textContent="Generating letter "+n+" of "+total+" ("+c.first_name+" "+c.last_name+")..."},
+        download:function(blob,filename){if(nav!==S.nav)throw new Error("Screen changed; download cancelled.");addLink(blob,filename,"hl_files").click()}});
+      if(nav!==S.nav)return;
+      $("hl_status").textContent=batch?"Saved "+result.saved+" of "+result.total+" letters in "+folder.name+" / "+batch.name+".":"Generated "+result.saved+" of "+result.total+" letters and requested separate downloads. Check Downloads/Files; use the links below if your browser blocked downloads.";
+      if(result.failures.length)flash("err",result.failures.length+" letter(s) failed: "+result.failures.map(function(f){return f.filename+": "+f.error}).join("; ")+". Successfully saved letters remain available.");
+    }catch(e){if(nav===S.nav)flash("err",e.name==="AbortError"?"Folder selection cancelled. No letters were generated.":e.message)}
+    finally{busy=false;if(nav===S.nav)enabled()}
+  };
 }
 /* ---------- monthly statement ---------- */
 function clearMonthlyPdfLinks(){(S.monthlyPdfUrls||[]).forEach(function(url){URL.revokeObjectURL(url)});S.monthlyPdfUrls=[]}

@@ -123,6 +123,7 @@ public class PoolAppFrame extends JFrame {
     private int currentCustomerIndex = -1;
     private PdfSettings pdfSettings;
     private JPanel pdfPanel;
+    private HolidayLetterPanel holidayLetterPanel;
     private boolean pdfBusy;
     private List<String> creditTypeKeywords = List.of("payment", "paid", "credit", "refund", "discount",
             "adjustment", "rebate", "deposit", "return", "transfer in", "check", "cheque");
@@ -714,12 +715,14 @@ public class PoolAppFrame extends JFrame {
         visitsButton.setFont(visitsButton.getFont().deriveFont(Font.BOLD, 14f));
         JButton revenueSummaryButton = new JButton("Revenue Summary");
         JButton pdfButton = new JButton("PDF");
+        JButton holidayLetterButton = new JButton("Holiday Letter");
         JButton employeesButton = new JButton("Employees");
         customerDetailsButton.setFont(customerDetailsButton.getFont().deriveFont(Font.BOLD, 14f));
         customersButton.setFont(customersButton.getFont().deriveFont(Font.BOLD, 14f));
         statementsButton.setFont(statementsButton.getFont().deriveFont(Font.BOLD, 14f));
         revenueSummaryButton.setFont(revenueSummaryButton.getFont().deriveFont(Font.BOLD, 14f));
         pdfButton.setFont(pdfButton.getFont().deriveFont(Font.BOLD, 14f));
+        holidayLetterButton.setFont(holidayLetterButton.getFont().deriveFont(Font.BOLD, 14f));
         employeesButton.setFont(employeesButton.getFont().deriveFont(Font.BOLD, 14f));
         if (canAccessScreen("CustomerDetails")) {
             navigationPanel.add(withStar("CustomerDetails", customerDetailsButton));
@@ -765,6 +768,12 @@ public class PoolAppFrame extends JFrame {
         }
         if (canAccessScreen("PDF")) {
             navigationPanel.add(withStar("PDF", pdfButton));
+        }
+        if (employeeProfile == null) {
+            navigationPanel.add(withStar("HolidayLetter", holidayLetterButton));
+            holidayLetterPanel = new HolidayLetterPanel(dbManager,
+                    companyProfile == null ? "" : companyProfile.getCompanyName());
+            cardPanel.add(holidayLetterPanel, "HolidayLetter");
         }
         if (canAccessScreen("Employees")) {
             navigationPanel.add(withStar("Employees", employeesButton));
@@ -825,6 +834,7 @@ public class PoolAppFrame extends JFrame {
         expensesButton.addActionListener(e -> showScreen("Expenses"));
         revenueSummaryButton.addActionListener(e -> showScreen("RevenueSummary"));
         pdfButton.addActionListener(e -> showScreen("PDF"));
+        holidayLetterButton.addActionListener(e -> showScreen("HolidayLetter"));
         employeesButton.addActionListener(e -> showScreen("Employees"));
 
         detailSearchButton.addActionListener(e -> searchCustomerInDetails());
@@ -910,7 +920,7 @@ public class PoolAppFrame extends JFrame {
     private static final String[][] FAVORITE_ITEMS = {
         {"CustomerDetails", "Customer Details"}, {"Customers", "Customers"}, {"Visits", "Visits"}, {"SalesQuote", "Sales Quote"}, {"StatementReader", "Statement Reader"}, {"Expenses", "Expenses"}, {"Statements", "Statements"},
         {"MonthlyStatement", "Monthly Statement"}, {"ChargedSummary", "Charged Summary"},
-        {"RevenueSummary", "Revenue Summary"}, {"PDF", "PDF"}, {"Employees", "Employees"}
+        {"RevenueSummary", "Revenue Summary"}, {"PDF", "PDF"}, {"HolidayLetter", "Holiday Letter"}, {"Employees", "Employees"}
     };
 
     private java.util.prefs.Preferences favoritePrefs() {
@@ -1362,6 +1372,8 @@ public class PoolAppFrame extends JFrame {
                 return employeeProfile.isCanViewRevenueSummary();
             case "PDF":
                 return employeeProfile.isCanViewPdf();
+            case "HolidayLetter":
+                return false;
             case "ChargedSummary":
                 return employeeProfile.isCanViewStatements();
             case "Employees":

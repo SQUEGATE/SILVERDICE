@@ -17,10 +17,14 @@ const requests = new Set(), log = [];
 const staticFiles = {
   "/": "index.html",
   "/statement-export.mjs": "statement-export.mjs",
+  "/holiday-letter.mjs": "holiday-letter.mjs",
+  "/__holiday-tests.js": "../test/holiday-letter-browser.fixture.js",
   "/vendor/pdf-export/jspdf.umd.min.js": "vendor/pdf-export/jspdf.umd.min.js",
   "/vendor/pdf-export/jspdf.plugin.autotable.min.js": "vendor/pdf-export/jspdf.plugin.autotable.min.js",
 };
 const send = (res, status, body) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(body)); };
+const settings = { companyName: "Synthetic Pools", showLogo: "false",
+  showGenerationDate: "false", recordTypeCreditKeywords: "service" };
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://fixture");
   if (staticFiles[url.pathname]) {
@@ -30,8 +34,14 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/__log") return send(res, 200, log);
   if (req.headers.authorization !== "Bearer boss") return send(res, 401, { error: "Unauthorized" });
   log.push(req.method + " " + url.pathname);
-  if (url.pathname === "/v1/settings") return send(res, 200, { companyName: "Synthetic Pools",
-    showLogo: "false", showGenerationDate: "false", recordTypeCreditKeywords: "service" });
+  if (url.pathname === "/v1/settings") {
+    if (req.method === "PUT") {
+      let text = ""; for await (const chunk of req) text += chunk;
+      const body = JSON.parse(text); settings[body.key] = body.value;
+      return send(res, 200, { saved: true });
+    }
+    return send(res, 200, settings);
+  }
   if (url.pathname === "/v1/record-types") return send(res, 200, ["Service"]);
   if (url.pathname === "/v1/customers") return send(res, 200, { rows: customers, total: customers.length });
   const match = url.pathname.match(/^\/v1\/customers\/([123])\/statements$/);

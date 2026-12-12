@@ -183,6 +183,22 @@ test("optimization: monthly and settings failures roll back claims and every wri
   });
 });
 
+test("holiday letter drafts round-trip long escaped text within company scope and retain settings permissions", async () => {
+  await fixture(async ({ call, token }) => {
+    const value = JSON.stringify({ title: "Holiday", holiday: "Christmas", closed_from: "", resume_date: "",
+      company_name: "Synthetic One", body: "\n".repeat(16000) });
+    assert.ok(value.length > 16000);
+    const body = { key: "holidayLetterDraft", value };
+    assert.equal((await call("/v1/settings", { method: "PUT", body })).status, 200);
+    assert.equal((await call("/v1/settings")).body.holidayLetterDraft, value);
+    assert.equal((await call("/v1/settings", { auth: token({ sub: 3, username: "other", companyId: 2 }) })).body.holidayLetterDraft, undefined);
+    assert.equal((await call("/v1/settings", { method: "PUT", body,
+      auth: token({ sub: 2, username: "employee", role: "EMPLOYEE", permissions: { canViewPdf: true } }) })).status, 403);
+    assert.equal((await call("/v1/settings", { method: "PUT", body: { ...body, value: "x".repeat(100001) } })).status, 400);
+    assert.equal((await call("/v1/settings", { method: "PUT", body: { key: "unrelated", value: "x".repeat(16001) } })).status, 400);
+  });
+});
+
 test("optimization: monthly type classification uses company keywords, preserves zero charges and permits historical retries", async () => {
   await fixture(async ({ db, call }) => {
     const post = body => call("/v1/statements/monthly", { method: "POST", body });

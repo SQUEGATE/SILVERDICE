@@ -512,7 +512,7 @@ async function listResult(request, env, sql, args, transform = row => row) {
 
 function validateSetting(key, value) {
   if (requiredString(key, "key", 160) !== key) throw httpError(400, "Invalid setting key");
-  const max = key === "logoData" ? 600000 : 16000;
+  const max = key === "logoData" ? 600000 : key === "holidayLetterDraft" ? 100000 : 16000;
   if (typeof value !== "string" || value.length > max) throw httpError(400, `value must be a string no longer than ${max} characters`);
   if (key === "logoData" && value && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(value)) throw httpError(400, "logoData must be a PNG or JPEG data URL");
 }

@@ -62,6 +62,9 @@ td.r,th.r{text-align:right}.scroll{overflow-x:auto}
 .vrec{font-weight:400;color:var(--mute)}
 .vphoto{display:flex;flex-wrap:wrap;gap:10px}.vphoto-item{min-width:0}.vphoto img{display:block;max-width:100%;max-height:40vh;border-radius:8px;border:1px solid var(--line)}.vphoto:empty{display:none}
 #v-photo-picker{width:min(24rem,calc(100% - 2rem));border:0;border-radius:12px;padding:18px;box-shadow:0 12px 32px rgba(0,0,0,.25)}#v-photo-picker::backdrop{background:rgba(0,0,0,.5)}#v-photo-picker .row{margin-top:12px}
+.vtop{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.vtop h2{min-width:0}.vtop .b{flex:0 0 auto;margin:0}
+#v-pdf{width:min(34rem,calc(100% - 2rem));max-height:85vh;overflow:auto;border:0;border-radius:12px;padding:18px;box-shadow:0 12px 32px rgba(0,0,0,.25)}#v-pdf::backdrop{background:rgba(0,0,0,.5)}
+#v-pdf-list{max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 10px;margin:8px 0}#v-pdf-list .chk{min-height:44px;margin:0;font-size:1rem;color:var(--ink);border-bottom:1px solid var(--line)}#v-pdf-list .chk:last-child{border:0}#v-pdf-list input{flex:0 0 auto;width:1.3rem;height:1.3rem}#v-pdf-list span{min-width:0;overflow-wrap:anywhere}
 .vnow{font-size:1.125rem;font-weight:700;overflow-wrap:anywhere}
 #printarea{display:none}
 @media print{body>*:not(#printarea){display:none!important}#printarea{display:block}}
@@ -245,7 +248,7 @@ $("menuBtn").onclick=function(){$("drawer").classList.toggle("open")};
 $("logout").onclick=function(){signOut()};
 
 function clearTimers(){(S.timers||[]).forEach(function(t){clearInterval(t)});S.timers=[]}
-function signOut(){clearMonthlyPdfLinks();clearHolidayPdfLinks();clearTimers();cancelReads();S.nav=(S.nav||0)+1;S.token="";S.account=null;S.kw=null;S.master=false;localStorage.removeItem("cm.token");localStorage.removeItem("cm.account");localStorage.removeItem("cm.master");renderChrome();showLogin()}
+function signOut(){clearMonthlyPdfLinks();clearHolidayPdfLinks();clearVisitPdfLink();$("printarea").innerHTML="";clearTimers();cancelReads();S.nav=(S.nav||0)+1;S.token="";S.account=null;S.kw=null;S.master=false;localStorage.removeItem("cm.token");localStorage.removeItem("cm.account");localStorage.removeItem("cm.master");renderChrome();showLogin()}
 function backToMaster(){
   var m=JSON.parse(localStorage.getItem("cm.master")||"null");if(!m)return signOut();
   S.token=m.token;S.account=m.account;S.master=true;S.kw=null;localStorage.setItem("cm.token",S.token);localStorage.setItem("cm.account",JSON.stringify(S.account));
@@ -254,6 +257,7 @@ function backToMaster(){
 function go(view,arg){
   clearMonthlyPdfLinks();
   clearHolidayPdfLinks();
+  clearVisitPdfLink();
   clearTimers();cancelReads();S.nav=(S.nav||0)+1;var nav=S.nav;
   if(view==="holiday"&&!isManager()){
     S.view="";S.arg=null;app.innerHTML='<div class="err">Holiday Letter is available to company managers only.</div>';return;
@@ -1224,7 +1228,7 @@ async function vVisit(){
   if(nav!==S.nav)return;
   var cust=res[0],visits=visitSort(Array.isArray(res[1])?res[1]:res[1].rows),total=Array.isArray(res[1])?visits.length:res[1].total,sel="",saving=false,photos=[],reading=false,readTok=0;
   var SL={ph:V_PH,chlo:V_CHLO,stb:V_STB,salt:V_SALT};
-  app.innerHTML='<div id="flash"></div><div class="card"><h2>'+esc((cust.first_name+" "+cust.last_name).trim()||("Customer #"+id))+'</h2><div class="s">#'+esc(cust.customer_id||id)+'</div>'+
+  app.innerHTML='<div id="flash"></div><div class="card"><div class="vtop"><h2>'+esc((cust.first_name+" "+cust.last_name).trim()||("Customer #"+id))+'</h2><button class="b" type="button" id="vpdf">Visit PDF</button></div><div class="s">#'+esc(cust.customer_id||id)+'</div>'+
    '<label>Current date and time</label><div class="vnow" id="vnow"></div>'+
    '<label for="vsel">Past visits</label><select id="vsel"></select><div id="visit-records"></div><div class="s" id="vsaved" style="margin-top:6px"></div>'+
    visitSlider("ph","PH",V_PH)+visitSlider("chlo","CHLO",V_CHLO)+
@@ -1236,6 +1240,10 @@ async function vVisit(){
    '<label>Photos (optional, up to 3 per visit)</label><button class="b alt" type="button" id="vadd">Add Photo (0/3)</button><div id="vphoto" class="vphoto"></div><div id="vpmsg" class="s" role="status"></div>'+
    '<input type="file" id="v_cam" class="hide" accept="image/*" capture="environment"><input type="file" id="v_file" class="hide" accept="image/*" multiple>'+
    '<dialog id="v-photo-picker" aria-labelledby="v-photo-picker-title"><h3 id="v-photo-picker-title">Add a visit photo</h3><p>Would you like to take a new photo or upload one?</p><div class="row"><button class="b" type="button" id="v-photo-take">Take a Photo</button><button class="b alt" type="button" id="v-photo-upload">Upload Photo</button></div><button class="b alt" type="button" id="v-photo-cancel">Cancel</button></dialog>'+
+   '<dialog id="v-pdf" aria-labelledby="v-pdf-title"><h3 id="v-pdf-title">Visit PDF</h3><p>Choose the visits to include. Only saved visits are used, so save any changes first.</p>'+
+   '<div class="row"><button class="b alt" type="button" id="v-pdf-all">Select all</button><button class="b alt" type="button" id="v-pdf-none">Clear</button></div>'+
+   '<div id="v-pdf-list"></div><div class="s" id="v-pdf-status" role="status" aria-live="polite"></div><div id="v-pdf-file"></div>'+
+   '<div class="row"><button class="b" type="button" id="v-pdf-save">Save PDF</button><button class="b" type="button" id="v-pdf-print">Print</button><button class="b alt" type="button" id="v-pdf-close">Close</button></div></dialog>'+
    '<button class="b" id="vsv">Save visit</button><button class="b bad" id="vdel">Delete Visit</button><button class="b alt" id="vbk">Back</button></div>';
   function tick(){var e=$("vnow");if(e){var n=new Date();e.textContent=fmtDate(n)+" "+n.toLocaleTimeString([],{hour:"numeric",minute:"2-digit",second:"2-digit"})}}
   tick();S.timers.push(setInterval(tick,1000));
@@ -1244,7 +1252,7 @@ async function vVisit(){
     app.querySelectorAll('[data-k="'+k+'"]').forEach(function(b){var on=b.getAttribute("data-i")===String(i);b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)});
   }
   function busy(){return saving||reading}
-  function syncBusy(){$("vsv").disabled=busy();$("vdel").disabled=busy()||!sel;$("vsel").disabled=busy();$("vadd").disabled=busy()||photos.length>=V_MAX_PHOTOS}
+  function syncBusy(){$("vsv").disabled=busy();$("vdel").disabled=busy()||!sel;$("vsel").disabled=busy();$("vadd").disabled=busy()||photos.length>=V_MAX_PHOTOS;$("vpdf").disabled=busy()||!total}
   function showPhoto(){$("vphoto").innerHTML=photos.map(function(photo,i){return '<div class="vphoto-item"><img alt="Visit photo '+(i+1)+'" src="'+photo+'"><button class="b bad" type="button" data-photo-remove="'+i+'">Remove photo '+(i+1)+'</button></div>'}).join("");app.querySelectorAll("[data-photo-remove]").forEach(function(b){b.onclick=function(){if(busy())return;photos.splice(Number(b.getAttribute("data-photo-remove")),1);$("vpmsg").textContent="Photo removed (save to apply).";showPhoto()}});$("vadd").textContent=(photos.length?"Add Another Photo":"Add Photo")+" ("+photos.length+"/"+V_MAX_PHOTOS+")";syncBusy()}
   async function chosen(inp){
     var files=Array.from(inp.files||[]);inp.value="";if(!files.length||saving)return;
@@ -1292,6 +1300,7 @@ async function vVisit(){
   $("v-photo-upload").onclick=function(){$("v-photo-picker").close();$("v_file").click()};
   $("v-photo-cancel").onclick=function(){$("v-photo-picker").close()};
   $("v_cam").onchange=function(){chosen($("v_cam"))};$("v_file").onchange=function(){chosen($("v_file"))};
+  bindVisitPdf(cust,path,function(){return busy()?null:sel});
   $("vbk").onclick=function(){go("visits")};
   $("vdel").onclick=async function(){
     if(busy()||!sel)return;
@@ -1326,6 +1335,75 @@ async function vVisit(){
     finally{saving=false;if(nav===S.nav)syncBusy()}
   };
   opts();fill(null);
+}
+/* ---------- visit PDF (save or print one or more saved visits) ---------- */
+function clearVisitPdfLink(){if(S.visitPdfUrl)URL.revokeObjectURL(S.visitPdfUrl);S.visitPdfUrl=""}
+/* current() returns the visit id being viewed ("" for a new visit), or null while the form is busy. */
+function bindVisitPdf(cust,path,current){
+  var nav=S.nav,all=[],working=false,dialog=$("v-pdf");
+  function boxes(){return [].slice.call($("v-pdf-list").querySelectorAll("input"))}
+  function status(text){$("v-pdf-status").textContent=text}
+  function sync(){
+    var n=boxes().filter(function(b){return b.checked}).length;
+    boxes().forEach(function(b){b.disabled=working});
+    ["v-pdf-all","v-pdf-none","v-pdf-close"].forEach(function(id){$(id).disabled=working});
+    $("v-pdf-save").disabled=$("v-pdf-print").disabled=working||!n;
+    if(!working)status(n+" of "+all.length+" selected");
+  }
+  function mark(on){boxes().forEach(function(b){b.checked=on});sync()}
+  $("v-pdf-all").onclick=function(){mark(true)};$("v-pdf-none").onclick=function(){mark(false)};
+  $("v-pdf-close").onclick=function(){dialog.close()};
+  dialog.oncancel=function(e){if(working)e.preventDefault()};
+  $("vpdf").onclick=async function(){
+    var viewed=current();if(working||viewed===null)return;
+    working=true;all=[];clearVisitPdfLink();$("v-pdf-file").innerHTML="";$("v-pdf-list").innerHTML="";flash("","");dialog.showModal();sync();status("Loading visits...");
+    try{
+      var page;
+      do{page=await api(pagePath(path,all.length,"&summary=1"));if(nav!==S.nav)return;if(Array.isArray(page)){all=page;break}all=all.concat(page.rows)}while(page.rows.length&&all.length<page.total);
+      all=visitSort(all);
+      $("v-pdf-list").innerHTML=all.map(function(v,i){return '<label class="chk"><input type="checkbox" value="'+i+'"'+(String(v.visit_id)===String(viewed)?' checked':'')+'><span>'+esc(visitStamp(v.visited_at))+(v.notes?' - '+esc(String(v.notes).slice(0,80)):'')+'</span></label>'}).join("");
+      boxes().forEach(function(b){b.onchange=sync});
+    }catch(e){if(nav===S.nav){dialog.close();flash("err",e.message)}}
+    finally{working=false;if(nav===S.nav)sync()}
+  };
+  async function run(print){
+    var chosen=boxes().filter(function(b){return b.checked}).map(function(b){return all[Number(b.value)]});
+    if(working||!chosen.length)return;
+    working=true;clearVisitPdfLink();$("v-pdf-file").innerHTML="";sync();var result="";
+    try{
+      var branded=can("canViewPdf")||can("canAccessSalesQuote"),visits=[];
+      var module=await import("/visit-report.mjs"),settings=branded?await api("/v1/settings"):{};
+      for(var i=0;i<chosen.length;i++){
+        if(nav!==S.nav)return;
+        status("Loading visit "+(i+1)+" of "+chosen.length+"...");
+        var row=await api("/v1/visits/"+encodeURIComponent(chosen[i].visit_id)),bad=visitRowError(row);
+        if(bad)throw new Error(bad);visits.push(row);
+      }
+      if(nav!==S.nav)return;
+      var filename=module.visitReportFilename(cust,visits),company=S.account.companyName||"";
+      if(print){
+        $("printarea").innerHTML=module.visitReportHtml(cust,visits,settings,company,esc);
+        await printVisitReport(filename.slice(0,-4),nav);
+      }else{
+        var exporter=await import("/statement-export.mjs"),JsPDF=await exporter.loadStatementExporter();
+        if(nav!==S.nav)return;
+        var a=document.createElement("a");S.visitPdfUrl=URL.createObjectURL(module.createVisitPdf(JsPDF,cust,visits,settings,company));
+        a.href=S.visitPdfUrl;a.download=filename;a.textContent="Download "+filename;a.style.overflowWrap="anywhere";
+        $("v-pdf-file").appendChild(a);a.click();
+        result="PDF ready. Check your Downloads/Files app, or use the link below.";
+      }
+    }catch(e){result=e.message}
+    finally{working=false;if(nav===S.nav){sync();if(result)status(result)}}
+  }
+  $("v-pdf-save").onclick=function(){return run(false)};$("v-pdf-print").onclick=function(){return run(true)};
+}
+async function printVisitReport(title,nav){
+  var old=document.title,restored=false;
+  function restore(){if(restored)return;restored=true;document.title=old;window.removeEventListener("afterprint",restore)}
+  await Promise.all([].slice.call($("printarea").querySelectorAll("img")).map(function(im){return im.decode().catch(function(){})}));
+  if(nav!==S.nav)return;
+  window.addEventListener("afterprint",restore);document.title=title;setTimeout(restore,60000);
+  try{window.print()}catch(e){restore();throw e}
 }
 /* ---------- backup ---------- */
 function vBackup(){

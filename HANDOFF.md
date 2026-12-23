@@ -183,6 +183,9 @@ Choose a credit type. The app adds a record to **every Active customer** using t
 - **Save** creates a visit with the server's UTC timestamp (local desktop mode uses the computer's clock). Saving a selected past visit updates that record without changing its original date/time. Both apps display timestamps in the device's local timezone.
 - Employee editors include a **Visits** permission, initially off. It grants viewing, adding, and editing visits only for customers allowed by the employee's customer/day assignments. It does not grant billing or customer editing rights. Employees should sign out and back in after permissions change.
 - Visits are shared through the API, not pushed live: reopen Visits/select the customer again to load another device's changes. Cloud backups include visits; restoring an older backup without visits replaces visit history with an empty history.
+- **Visit PDF** (top right of Visits, active once a customer is open) opens a checklist of all that customer's saved visits, with the visit being viewed preselected. **Save PDF** or **Print** produces one report with the company header, customer, and each visit's date, readings, notes and photos. Unsaved form edits are not included.
+- Visit PDF code: desktop `service/VisitReportPdf.java` + `ui/VisitPdfPicker.java`; web `public/visit-report.mjs` (jsPDF for saving, `#printarea` for printing). Keep the layouts aligned. It uses existing APIs only. Employees without PDF settings or Sales Quote access get a report without the company address/logo, because `GET /v1/settings` is not permitted for them.
+- Visit PDF tests: `VisitReportPdfTest`, `VisitPdfPickerTest`, and `test/visit-report.test.mjs`.
 - Desktop implementation: `VisitsPanel.java` owns the asynchronous search/form/history UI; `VisitRecord.java` defines choices and validation; `DatabaseManager.getVisits/saveVisit` handles local SQLite and remote API persistence.
 
 ### 4.6 Charged Summary

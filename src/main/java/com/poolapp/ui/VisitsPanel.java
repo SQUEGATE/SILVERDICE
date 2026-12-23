@@ -4,6 +4,10 @@ import com.poolapp.db.DatabaseManager;
 import com.poolapp.model.Customer;
 import com.poolapp.model.VisitRecord;
 import com.poolapp.service.VisitPhoto;
+import com.poolapp.service.VisitReportPdf;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.printing.PDFPageable;
 
 import javax.swing.*;
 import javax.swing.text.AbstractDocument;
@@ -11,7 +15,11 @@ import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
 import java.awt.*;
+import java.awt.print.PrinterException;
+import java.awt.print.PrinterJob;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -19,6 +27,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Hashtable;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -42,6 +52,7 @@ public class VisitsPanel extends JPanel {
     private final JLabel status = new JLabel(" ");
     private final JComboBox<VisitChoice> history = new JComboBox<>();
     private final JButton deleteVisitButton = new JButton("Delete Visit");
+    private final JButton visitPdfButton = new JButton("Visit PDF");
     private final JSlider ph = slider(VisitRecord.PH_VALUES);
     private final JSlider chlo = slider(VisitRecord.CHLO_VALUES);
     private final JSlider stb = slider(VisitRecord.STB_VALUES);
@@ -71,6 +82,12 @@ public class VisitsPanel extends JPanel {
         setBorder(BorderFactory.createTitledBorder("Visits"));
         content.add(customerSearchPage(), "customers");
         content.add(visitPage(), "visit");
+        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        visitPdfButton.setToolTipText("Save or print a PDF of one or more visits. Open a customer first.");
+        visitPdfButton.setEnabled(false);
+        visitPdfButton.addActionListener(e -> chooseVisitsForPdf());
+        toolbar.add(visitPdfButton);
+        add(toolbar, BorderLayout.NORTH);
         add(content, BorderLayout.CENTER);
         add(status, BorderLayout.SOUTH);
         clock = new Timer(1000, e -> updateTime());
@@ -192,6 +209,7 @@ public class VisitsPanel extends JPanel {
         page.add(buttons, BorderLayout.SOUTH);
         back.addActionListener(e -> {
             activeCustomer = null;
+            updatePdfButton();
             pages.show(content, "customers");
             searchCustomers();
         });
@@ -432,6 +450,7 @@ public class VisitsPanel extends JPanel {
         if (busy) return;
         long taskGeneration = ++generation;
         busy = true;
+        updatePdfButton();
         setControlsEnabled(content, false);
         status.setText(message);
         new SwingWorker<T, Void>() {
@@ -456,9 +475,139 @@ public class VisitsPanel extends JPanel {
                     showError("Visit operation interrupted.");
                 } catch (ExecutionException e) {
                     showError(e.getCause().getMessage());
+                } finally {
+                    updatePdfButton();
                 }
             }
         }.execute();
+    }
+
+    private void updatePdfButton() {
+        visitPdfButton.setEnabled(!busy && activeCustomer != null);
+    }
+
+    private void chooseVisitsForPdf() {
+        if (busy || activeCustomer == null) return;
+        Customer customer = activeCustomer;
+        long viewedId = loadedVisit == null ? 0 : loadedVisit.id();
+        background("Loading visits...", () -> allVisitSummaries(customer.getId()), found -> {
+            status.setText("Ready.");
+            if (found.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "This customer has no saved visits.", "Visit PDF",
+                        JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            VisitPdfPicker picker = new VisitPdfPicker(found, viewedId, TIME::format);
+            Object[] options = {"Save PDF", "Print", "Cancel"};
+            while (true) {
+                int choice = JOptionPane.showOptionDialog(this, picker, "Visit PDF - " + customer.getFullName(),
+                        JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+                if (choice != 0 && choice != 1) return;
+                List<VisitRecord> selected = picker.selected();
+                if (selected.isEmpty()) {
+                    JOptionPane.showMessageDialog(this, "Select at least one visit.", "Visit PDF", JOptionPane.WARNING_MESSAGE);
+                    continue;
+                }
+                if (choice == 0) saveVisitPdf(customer, selected);
+                else printVisitPdf(customer, selected);
+                return;
+            }
+        });
+    }
+
+    private List<VisitRecord> allVisitSummaries(String customerId) {
+        List<VisitRecord> found = new ArrayList<>();
+        int total;
+        do {
+            org.json.JSONObject page = database.getVisitPage(customerId, 100, found.size());
+            org.json.JSONArray rows = page.getJSONArray("rows");
+            total = page.getInt("total");
+            if (rows.isEmpty()) break;
+            for (int i = 0; i < rows.length(); i++) found.add(VisitRecord.fromJson(rows.getJSONObject(i)));
+        } while (found.size() < total);
+        return found;
+    }
+
+    private void saveVisitPdf(Customer customer, List<VisitRecord> selected) {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Save Visit PDF");
+        chooser.setSelectedFile(new java.io.File(
+                VisitReportPdf.filename(customer, selected.stream().map(VisitRecord::visitedAt).toList())));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        Path chosen = chooser.getSelectedFile().toPath();
+        Path target = chosen.toString().toLowerCase(Locale.ROOT).endsWith(".pdf") ? chosen : Path.of(chosen + ".pdf");
+        if (Files.exists(target) && JOptionPane.showConfirmDialog(this, "Replace existing PDF?",
+                "Visit PDF", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+        background("Saving visit PDF...", () -> writeVisitPdf(target, customer, selected),
+                branded -> status.setText("PDF saved: " + target + brandingNote(branded)));
+    }
+
+    private void printVisitPdf(Customer customer, List<VisitRecord> selected) {
+        background("Preparing visits to print...", () -> {
+            Path file = null;
+            try {
+                file = Files.createTempFile("visit-report-", ".pdf");
+                boolean branded = writeVisitPdf(file, customer, selected);
+                return new PrintableReport(Loader.loadPDF(Files.readAllBytes(file)), branded);
+            } catch (IOException e) {
+                throw new IllegalStateException("Unable to prepare the visits to print: " + e.getMessage(), e);
+            } finally {
+                try { if (file != null) Files.deleteIfExists(file); }
+                catch (IOException ignored) { file.toFile().deleteOnExit(); }
+            }
+        }, report -> {
+            boolean printing = false;
+            try {
+                PrinterJob job = PrinterJob.getPrinterJob();
+                if (job.getPrintService() == null) {
+                    showError("No printer is available. Use Save PDF instead.");
+                    return;
+                }
+                job.setJobName("Visit report - " + customer.getFullName());
+                job.setPageable(new PDFPageable(report.document()));
+                if (!job.printDialog()) {
+                    status.setText("Printing cancelled.");
+                    return;
+                }
+                printing = true;
+                background("Printing visits...", () -> {
+                    try (PDDocument document = report.document()) {
+                        job.print();
+                        return report.branded();
+                    } catch (PrinterException | IOException e) {
+                        throw new IllegalStateException("Unable to print the visits: " + e.getMessage(), e);
+                    }
+                }, branded -> status.setText("Visits sent to the printer." + brandingNote(branded)));
+            } finally {
+                if (!printing) org.apache.pdfbox.io.IOUtils.closeQuietly(report.document());
+            }
+        });
+    }
+
+    private record PrintableReport(PDDocument document, boolean branded) { }
+
+    /** Returns false when this account may not read the company's PDF settings, so the header was left out. */
+    private boolean writeVisitPdf(Path target, Customer customer, List<VisitRecord> selected) {
+        Map<String, String> settings;
+        boolean branded = true;
+        try {
+            settings = database.getAllPdfSettings();
+        } catch (IllegalStateException e) {
+            if (e.getMessage() == null || !e.getMessage().startsWith("API 403")) throw e;
+            settings = Map.of();
+            branded = false;
+        }
+        try {
+            VisitReportPdf.export(target, customer,
+                    () -> selected.stream().map(v -> database.getVisit(v.customerId(), v.id())).iterator(), settings);
+            return branded;
+        } catch (IOException e) {
+            throw new IllegalStateException("Unable to create the visit PDF: " + e.getMessage(), e);
+        }
+    }
+
+    private static String brandingNote(boolean branded) {
+        return branded ? "" : " (Company header omitted: this account cannot view PDF settings.)";
     }
 
     private void showError(String message) {
